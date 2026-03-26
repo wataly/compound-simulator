@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>複利シミュレーター</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, sans-serif; background: #fff; color: #1a1a1a; padding: 24px; max-width: 800px; margin: 0 auto; }
+  .section-label { font-size: 11px; font-weight: 500; color: #888; letter-spacing: 0.06em; margin: 1.25rem 0 0.75rem; border-bottom: 0.5px solid #e0e0e0; padding-bottom: 6px; }
+  .ctrl { display: flex; align-items: center; gap: 12px; margin-bottom: 0.8rem; }
+  .ctrl label { font-size: 13px; color: #666; min-width: 100px; }
+  .ctrl input[type=range] { flex: 1; accent-color: #185FA5; }
+  .ctrl .val { font-size: 14px; font-weight: 500; min-width: 76px; text-align: right; color: #1a1a1a; }
+  .stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; margin: 1.1rem 0; }
+  .stat-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin-bottom: 1.1rem; }
+  .stat { background: #f5f5f3; border-radius: 8px; padding: 10px 12px; }
+  .stat .lbl { font-size: 11px; color: #888; margin-bottom: 4px; }
+  .stat .num { font-size: 15px; font-weight: 500; color: #1a1a1a; }
+  .stat .num.blue { color: #185FA5; }
+  .stat .num.green { color: #3B6D11; }
+  .stat .num.red { color: #A32D2D; }
+  .stat .num.amber { color: #854F0B; }
+  #empty-warn { font-size: 12px; color: #A32D2D; min-height: 18px; margin: -0.3rem 0 0.6rem; }
+  .spot-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+  .spot-row { display: flex; align-items: center; gap: 8px; }
+  .spot-row input[type=number] { padding: 5px 8px; font-size: 13px; border: 0.5px solid #ccc; border-radius: 8px; background: #fff; color: #1a1a1a; }
+  .spot-row .unit { font-size: 13px; color: #666; }
+  .spot-row button.del { background: none; border: 0.5px solid #ccc; border-radius: 8px; padding: 4px 9px; font-size: 13px; cursor: pointer; color: #666; }
+  .spot-row button.del:hover { background: #f5f5f3; }
+  button.add-spot { background: none; border: 0.5px solid #ccc; border-radius: 8px; padding: 5px 14px; font-size: 13px; cursor: pointer; color: #1a1a1a; }
+  button.add-spot:hover { background: #f5f5f3; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; font-size: 12px; color: #666; }
+  .legend span { display: flex; align-items: center; gap: 5px; }
+  h1 { font-size: 18px; font-weight: 500; margin-bottom: 4px; }
+  .subtitle { font-size: 13px; color: #888; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+
+<h1>複利シミュレーター</h1>
+<p class="subtitle">モンテカルロ法（500回）による資産推移シミュレーション</p>
+
+<div class="section-label">基本設定</div>
+<div class="ctrl">
+  <label>元本</label>
+  <input type="range" id="principal" min="0" max="2000" value="100" step="50">
+  <span class="val" id="principal-out">100万円</span>
+</div>
+<div class="ctrl">
+  <label>平均リターン（年率）</label>
+  <input type="range" id="ret" min="0" max="20" value="5" step="0.5">
+  <span class="val" id="ret-out">5.0%</span>
+</div>
+<div class="ctrl">
+  <label>リスク（年率σ）</label>
+  <input type="range" id="sigma" min="0" max="30" value="10" step="0.5">
+  <span class="val" id="sigma-out">10.0%</span>
+</div>
+<div class="ctrl">
+  <label>運用期間</label>
+  <input type="range" id="years" min="1" max="60" value="40" step="1">
+  <span class="val" id="years-out">40年</span>
+</div>
+
+<div class="section-label">積立フェーズ</div>
+<div class="ctrl">
+  <label>毎月積立</label>
+  <input type="range" id="monthly-acc" min="0" max="50" value="5" step="1">
+  <span class="val" id="monthly-acc-out">5万円</span>
+</div>
+<div class="ctrl">
+  <label>積立終了時期</label>
+  <input type="range" id="acc-end" min="0" max="60" value="20" step="1">
+  <span class="val" id="acc-end-out">20年後</span>
+</div>
+
+<div class="section-label">取り崩しフェーズ</div>
+<div class="ctrl">
+  <label>取り崩し開始</label>
+  <input type="range" id="withdraw-start" min="0" max="60" value="20" step="1">
+  <span class="val" id="withdraw-start-out">20年後</span>
+</div>
+<div class="ctrl">
+  <label>毎月取り崩し</label>
+  <input type="range" id="withdraw" min="0" max="50" value="10" step="1">
+  <span class="val" id="withdraw-out">10万円</span>
+</div>
+
+<div class="section-label">スポット出費</div>
+<div class="spot-list" id="spot-list"></div>
+<button class="add-spot" id="add-spot-btn">+ 出費を追加</button>
+
+<div id="empty-warn" style="margin-top:0.75rem;"></div>
+
+<div class="stat-grid" style="margin-top:1.1rem;">
+  <div class="stat"><div class="lbl">中央値（期末）</div><div class="num green" id="stat-median">—</div></div>
+  <div class="stat"><div class="lbl">上位10%（期末）</div><div class="num blue" id="stat-p90">—</div></div>
+  <div class="stat"><div class="lbl">下位10%（期末）</div><div class="num red" id="stat-p10">—</div></div>
+</div>
+<div class="stat-grid-2">
+  <div class="stat"><div class="lbl">資産ゼロになる確率</div><div class="num amber" id="stat-ruin">—</div></div>
+  <div class="stat"><div class="lbl">10〜90%ile 期末幅</div><div class="num" id="stat-range">—</div></div>
+</div>
+
+<div style="position:relative; width:100%; height:300px;">
+  <canvas id="chart"></canvas>
+</div>
+
+<div class="legend">
+  <span><span style="width:24px;height:8px;background:rgba(24,95,165,0.15);display:inline-block;border-radius:1px;"></span>10〜90%ile帯</span>
+  <span><span style="width:24px;height:8px;background:rgba(24,95,165,0.28);display:inline-block;border-radius:1px;"></span>25〜75%ile帯</span>
+  <span><span style="width:24px;height:2px;background:#185FA5;display:inline-block;"></span>中央値</span>
+  <span><span style="width:10px;height:10px;border-radius:2px;background:#EF9F27;display:inline-block;"></span>スポット出費</span>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+const fmt = v => Math.round(v).toLocaleString('ja-JP') + '万円';
+const fmtPct = v => v.toFixed(1) + '%';
+let myChart;
+let spots = [{ year: 5, amount: 300 }, { year: 10, amount: 300 }];
+let calcTimer = null;
+
+function randn() {
+  let u = 0, v = 0;
+  while (u === 0) u = Math.random();
+  while (v === 0) v = Math.random();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
+function simulateOne(p, monthlyRet, monthlySigma, totalMonths, accEndMonth, wsStartMonth, wd, mAcc, spotMap) {
+  let bal = p, empty = false;
+  const yearly = [p];
+  for (let mo = 1; mo <= totalMonths; mo++) {
+    bal = bal * (1 + monthlyRet + monthlySigma * randn());
+    if (mo <= accEndMonth) bal += mAcc;
+    if (mo > wsStartMonth) bal -= wd;
+    if (spotMap[mo]) bal -= spotMap[mo];
+    if (bal <= 0) { bal = 0; empty = true; }
+    if (mo % 12 === 0) yearly.push(bal);
+  }
+  return { yearly, empty };
+}
+
+function percentile(arr, p) {
+  const sorted = arr.slice().sort((a, b) => a - b);
+  const idx = (p / 100) * (sorted.length - 1);
+  const lo = Math.floor(idx), hi = Math.ceil(idx);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
+}
+
+function renderSpotList() {
+  const list = document.getElementById('spot-list');
+  list.innerHTML = '';
+  spots.forEach((s, i) => {
+    const row = document.createElement('div');
+    row.className = 'spot-row';
+    row.innerHTML = `<input type="number" min="0" max="60" value="${s.year}" style="width:60px;"><span class="unit">年後に</span><input type="number" min="0" max="9999" value="${s.amount}" style="width:72px;"><span class="unit">万円</span><button class="del">✕</button>`;
+    row.querySelectorAll('input')[0].addEventListener('input', e => { spots[i].year = +e.target.value || 0; scheduleCalc(); });
+    row.querySelectorAll('input')[1].addEventListener('input', e => { spots[i].amount = +e.target.value || 0; scheduleCalc(); });
+    row.querySelector('.del').addEventListener('click', () => { spots.splice(i, 1); renderSpotList(); scheduleCalc(); });
+    list.appendChild(row);
+  });
+}
+
+document.getElementById('add-spot-btn').addEventListener('click', () => {
+  spots.push({ year: 5, amount: 100 });
+  renderSpotList();
+  scheduleCalc();
+});
+
+function scheduleCalc() {
+  clearTimeout(calcTimer);
+  calcTimer = setTimeout(calc, 80);
+}
+
+function calc() {
+  const p       = +document.getElementById('principal').value;
+  const retAnn  = +document.getElementById('ret').value / 100;
+  const sigAnn  = +document.getElementById('sigma').value / 100;
+  const y       = +document.getElementById('years').value;
+  const mAcc    = +document.getElementById('monthly-acc').value;
+  const accEnd  = Math.min(+document.getElementById('acc-end').value, y);
+  const wsStart = Math.min(+document.getElementById('withdraw-start').value, y);
+  const wd      = +document.getElementById('withdraw').value;
+
+  document.getElementById('principal-out').textContent      = p + '万円';
+  document.getElementById('ret-out').textContent            = (retAnn * 100).toFixed(1) + '%';
+  document.getElementById('sigma-out').textContent          = (sigAnn * 100).toFixed(1) + '%';
+  document.getElementById('years-out').textContent          = y + '年';
+  document.getElementById('monthly-acc-out').textContent    = mAcc + '万円';
+  document.getElementById('acc-end-out').textContent        = accEnd + '年後';
+  document.getElementById('withdraw-start-out').textContent = wsStart + '年後';
+  document.getElementById('withdraw-out').textContent       = wd + '万円';
+
+  const monthlyRet   = retAnn / 12;
+  const monthlySigma = sigAnn / Math.sqrt(12);
+  const totalMonths  = y * 12;
+  const accEndMonth  = accEnd * 12;
+  const wsStartMonth = wsStart * 12;
+
+  const spotMap = {};
+  spots.forEach(s => {
+    const mo = Math.round(s.year * 12);
+    if (mo >= 0 && mo <= totalMonths && s.amount > 0) spotMap[mo] = (spotMap[mo] || 0) + s.amount;
+  });
+
+  const N = 500;
+  const runs = [];
+  let ruinCount = 0;
+  for (let i = 0; i < N; i++) {
+    const res = simulateOne(p, monthlyRet, monthlySigma, totalMonths, accEndMonth, wsStartMonth, wd, mAcc, spotMap);
+    runs.push(res.yearly);
+    if (res.empty) ruinCount++;
+  }
+
+  const labels = [], p10 = [], p25 = [], p50 = [], p75 = [], p90 = [];
+  for (let i = 0; i <= y; i++) {
+    labels.push(i + '年');
+    const col = runs.map(r => r[i] || 0);
+    p10.push(+percentile(col, 10).toFixed(1));
+    p25.push(+percentile(col, 25).toFixed(1));
+    p50.push(+percentile(col, 50).toFixed(1));
+    p75.push(+percentile(col, 75).toFixed(1));
+    p90.push(+percentile(col, 90).toFixed(1));
+  }
+
+  const ruin = (ruinCount / N) * 100;
+  document.getElementById('stat-median').textContent = fmt(p50[y]);
+  document.getElementById('stat-p90').textContent    = fmt(p90[y]);
+  document.getElementById('stat-p10').textContent    = fmt(p10[y]);
+  document.getElementById('stat-ruin').textContent   = fmtPct(ruin);
+  document.getElementById('stat-range').textContent  = fmt(p10[y]) + ' 〜 ' + fmt(p90[y]);
+
+  const warn = document.getElementById('empty-warn');
+  if (ruin > 50) warn.textContent = '⚠ 過半数のシナリオで期間内に資産が尽きます';
+  else if (ruin > 20) warn.textContent = '⚠ ' + fmtPct(ruin) + ' のシナリオで資産が尽きる可能性があります';
+  else warn.textContent = '';
+
+  const usedYears = {};
+  spots.forEach(s => {
+    if (s.amount <= 0) return;
+    const yr = Math.round(s.year);
+    if (yr >= 0 && yr <= y) usedYears[yr] = (usedYears[yr] || 0) + s.amount;
+  });
+
+  if (myChart) myChart.destroy();
+  myChart = new Chart(document.getElementById('chart'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label: '90%ile', data: p90, borderWidth: 0, pointRadius: 0, fill: '+1', backgroundColor: 'rgba(24,95,165,0.12)', tension: 0.3 },
+        { label: '10%ile', data: p10, borderWidth: 0, pointRadius: 0, fill: false, tension: 0.3 },
+        { label: '75%ile', data: p75, borderWidth: 0, pointRadius: 0, fill: '+1', backgroundColor: 'rgba(24,95,165,0.22)', tension: 0.3 },
+        { label: '25%ile', data: p25, borderWidth: 0, pointRadius: 0, fill: false, tension: 0.3 },
+        { label: '中央値', data: p50, borderColor: '#185FA5', borderWidth: 2, pointRadius: 0, fill: false, tension: 0.3 },
+        { label: 'スポット出費', data: labels.map((_, i) => usedYears[i] ? p50[i] : null), borderColor: '#EF9F27', backgroundColor: '#EF9F27', borderWidth: 0, pointRadius: labels.map((_, i) => usedYears[i] ? 6 : 0), pointStyle: 'triangle', rotation: 180, fill: false, tension: 0 }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 180 },
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: ctx => {
+              if (ctx.parsed.y === null) return null;
+              const names = ['上位10%', null, '上位25%', null, '中央値', 'スポット出費'];
+              const name = names[ctx.datasetIndex];
+              if (name === null) return null;
+              return ' ' + name + ': ' + Math.round(ctx.parsed.y).toLocaleString('ja-JP') + '万円';
+            }
+          }
+        }
+      },
+      scales: {
+        x: { ticks: { autoSkip: true, maxTicksLimit: 12, color: '#888780', font: { size: 11 } }, grid: { display: false } },
+        y: { ticks: { color: '#888780', font: { size: 11 }, callback: v => Math.round(v).toLocaleString() + '万' }, grid: { color: 'rgba(128,128,128,0.15)' }, min: 0 }
+      }
+    }
+  });
+}
+
+['principal','ret','sigma','years','monthly-acc','acc-end','withdraw-start','withdraw'].forEach(id => {
+  document.getElementById(id).addEventListener('input', scheduleCalc);
+});
+
+renderSpotList();
+calc();
+</script>
+</body>
+</html>
